@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HousePlan Studio — Concept House Designer</title>
+<meta name="description" content="Design concept house plans in 2D, generate a 3D model, export it, and view it in VR. Runs entirely as a static site.">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">⌂</div><div><h1>HousePlan Studio</h1><p>Concept plans · 3D · VR</p></div></div>
+  <input id="projectName" value="My House Concept" aria-label="Project name">
+  <nav class="actions">
+    <button id="newBtn">New</button>
+    <button id="sampleBtn">Sample</button>
+    <label class="fileBtn">Open project<input id="openProject" type="file" accept=".json,.house.json,application/json" hidden></label>
+    <button id="saveProject" class="primary">⬇ Project file</button>
+    <button id="exportGlb" class="primary">⬇ 3D model (.glb)</button>
+    <button id="exportPng">⬇ 3D image</button>
+    <a class="fileBtn accent" href="vr.html">🥽 VR viewer</a>
+  </nav>
+</header>
+
+<main>
+  <aside id="tools">
+    <h2>Tools</h2>
+    <div class="toolGrid" id="toolGrid">
+      <button data-tool="select" class="active">↖<span>Select / move</span></button>
+      <button data-tool="wall">╱<span>Wall</span></button>
+      <button data-tool="room">▭<span>Room</span></button>
+      <button data-tool="door">🚪<span>Door</span></button>
+      <button data-tool="window">🪟<span>Window</span></button>
+      <button data-tool="object">🛋<span>Furniture</span></button>
+      <button data-tool="pan">✋<span>Pan</span></button>
+      <button data-tool="erase">⌫<span>Erase</span></button>
+    </div>
+
+    <label>Furniture / fixture
+      <select id="objectType">
+        <option value="sofa">Sofa</option><option value="bed">Bed</option>
+        <option value="table">Dining table</option><option value="desk">Desk</option>
+        <option value="counter">Kitchen counter</option><option value="island">Kitchen island</option>
+        <option value="fridge">Fridge</option><option value="stove">Stove</option>
+        <option value="toilet">Toilet</option><option value="tub">Bathtub</option>
+        <option value="shower">Shower</option><option value="stairs">Stairs</option>
+        <option value="car">Car (garage)</option><option value="tree">Tree</option>
+      </select>
+    </label>
+    <label>Room name
+      <select id="roomName">
+        <option>Living Room</option><option>Kitchen</option><option>Bedroom</option>
+        <option>Primary Bedroom</option><option>Bathroom</option><option>Dining Room</option>
+        <option>Office</option><option>Garage</option><option>Laundry</option>
+        <option>Hallway</option><option>Closet</option><option>Porch</option>
+      </select>
+    </label>
+
+    <h2>Level</h2>
+    <div class="row"><button id="level1" class="active">Level 1</button><button id="level2">Level 2</button></div>
+    <label class="check"><input type="checkbox" id="showOtherLevel" checked> Ghost other level</label>
+
+    <h2>Building</h2>
+    <label>Wall height (ft)<input id="wallHeight" type="number" min="7" max="20" step="0.5" value="9"></label>
+    <label>Roof
+      <select id="roofType"><option value="gable">Gable</option><option value="hip">Hip / pyramid</option><option value="flat">Flat</option><option value="none">None (dollhouse)</option></select>
+    </label>
+    <label>Roof height (ft)<input id="roofHeight" type="number" min="1" max="15" step="0.5" value="6"></label>
+    <label>Exterior / wall color<input id="wallColor" type="color" value="#e8ddcb"></label>
+    <label>Roof color<input id="roofColor" type="color" value="#5b4a42"></label>
+    <label class="check"><input type="checkbox" id="snap" checked> Snap to ½ ft</label>
+
+    <h2>Edit</h2>
+    <div class="row"><button id="undoBtn">↶ Undo</button><button id="redoBtn">↷ Redo</button></div>
+    <div class="row"><button id="duplicateBtn">Duplicate</button><button id="deleteBtn">Delete</button></div>
+    <button id="fitBtn" class="wide">Fit plan to screen</button>
+    <p class="hint">Wall/Room: drag. Door/Window: click a wall. Furniture: click to place. Scroll to zoom. Delete key removes selection. Ctrl/⌘+Z undo, Ctrl/⌘+D duplicate.</p>
+    <div id="stats"></div>
+  </aside>
+
+  <section id="workspace">
+    <div id="viewBar">
+      <div class="row">
+        <button data-view="plan" class="viewBtn">2D Plan</button>
+        <button data-view="split" class="viewBtn active">Split</button>
+        <button data-view="3d" class="viewBtn">3D</button>
+      </div>
+      <span id="status">Sample house loaded — drag walls, or start a New plan.</span>
+      <div class="row">
+        <button id="rebuildBtn">⟳ Rebuild 3D</button>
+        <button id="enterVrBtn">🥽 Enter VR</button>
+      </div>
+    </div>
+    <div id="panes" class="split">
+      <div id="planPane"><canvas id="plan"></canvas><div class="paneLabel">FLOOR PLAN · feet</div></div>
+      <div id="threePane"><div id="threeHost"></div><div class="paneLabel">3D PREVIEW · drag to orbit · scroll to zoom</div></div>
+    </div>
+  </section>
+
+  <aside id="props">
+    <h2>Properties</h2>
+    <div id="propBody"><p class="hint">Select a wall, room, door, window, or piece of furniture to edit its size, position, and color here.</p></div>
+    <h2>How files work</h2>
+    <ol class="hint steps">
+      <li><b>Project file</b> (.house.json) — re-open it here any time to keep editing.</li>
+      <li><b>3D model</b> (.glb) — open it in the <a href="vr.html">VR viewer</a>, Blender, etc.</li>
+      <li>Your work also auto-saves in this browser.</li>
+    </ol>
+    <p class="hint">Concept tool only — not for construction or engineering.</p>
+  </aside>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
