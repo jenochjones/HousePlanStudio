@@ -28,8 +28,17 @@ static website — perfect for GitHub Pages. No build step, no server.
   bathroom, stairs, car, trees…), pan, erase.
 - Two levels (Level 1 / Level 2) with the other level ghosted.
 - Properties panel edits size, position, rotation, and color of anything selected.
-- Building settings: wall height, roof style (gable / hip / flat / none),
-  roof height, wall and roof colors.
+- Building settings: wall height, roof style, roof height, wall and roof colors.
+- **Roof**: auto gable/hip/flat roofs are clipped exactly to the building
+  footprint (the area enclosed by the top level's walls — L-shaped houses get
+  L-shaped roofs, no bounding-box overhang). For full control, switch to
+  **Custom roof planes**: click *Roof plane(s) from footprint* (or drag with the
+  Roof plane tool), then drag **Split roof** lines across a plane to divide it —
+  each side automatically slopes away from the split line, so a center split
+  makes a ridge. Select any plane to set its **slope/pitch** (rise per 12),
+  **eave elevation** (height of its low edge), and **downslope direction**
+  (N/E/S/W buttons or degrees). Planes show on the plan with a downslope arrow
+  and pitch/eave label, and are saved in the project file and the .glb export.
 - Undo/redo, duplicate, delete, fit-to-screen, live sq-ft stats.
 - Work auto-saves in the browser (localStorage).
 

@@ -38,6 +38,8 @@
       <button data-tool="door">🚪<span>Door</span></button>
       <button data-tool="window">🪟<span>Window</span></button>
       <button data-tool="object">🛋<span>Furniture</span></button>
+      <button data-tool="roof">⌂<span>Roof plane</span></button>
+      <button data-tool="split">✂<span>Split roof</span></button>
       <button data-tool="pan">✋<span>Pan</span></button>
       <button data-tool="erase">⌫<span>Erase</span></button>
     </div>
@@ -69,18 +71,21 @@
     <h2>Building</h2>
     <label>Wall height (ft)<input id="wallHeight" type="number" min="7" max="20" step="0.5" value="9"></label>
     <label>Roof
-      <select id="roofType"><option value="gable">Gable</option><option value="hip">Hip / pyramid</option><option value="flat">Flat</option><option value="none">None (dollhouse)</option></select>
+      <select id="roofType"><option value="gable">Gable (footprint)</option><option value="hip">Hip (footprint)</option><option value="flat">Flat (footprint)</option><option value="custom">Custom roof planes</option><option value="none">None (dollhouse)</option></select>
     </label>
     <label>Roof height (ft)<input id="roofHeight" type="number" min="1" max="15" step="0.5" value="6"></label>
     <label>Exterior / wall color<input id="wallColor" type="color" value="#e8ddcb"></label>
     <label>Roof color<input id="roofColor" type="color" value="#5b4a42"></label>
     <label class="check"><input type="checkbox" id="snap" checked> Snap to ½ ft</label>
+    <label class="check"><input type="checkbox" id="showRoof" checked> Show roof planes on plan</label>
+    <button id="footprintPlanesBtn" class="wide">Roof plane(s) from footprint</button>
+    <button id="clearRoofBtn" class="wide">Clear roof planes</button>
 
     <h2>Edit</h2>
     <div class="row"><button id="undoBtn">↶ Undo</button><button id="redoBtn">↷ Redo</button></div>
     <div class="row"><button id="duplicateBtn">Duplicate</button><button id="deleteBtn">Delete</button></div>
     <button id="fitBtn" class="wide">Fit plan to screen</button>
-    <p class="hint">Wall/Room: drag. Door/Window: click a wall. Furniture: click to place. Scroll to zoom. Delete key removes selection. Ctrl/⌘+Z undo, Ctrl/⌘+D duplicate.</p>
+    <p class="hint">Wall/Room/Roof plane: drag. Door/Window: click a wall. Split roof: drag a line across a roof plane — it becomes a ridge, each side slopes away; then select a plane to set its pitch, eave elevation, and downslope direction. Furniture: click to place. Scroll to zoom. Delete key removes selection. Ctrl/⌘+Z undo, Ctrl/⌘+D duplicate.</p>
     <div id="stats"></div>
   </aside>
 

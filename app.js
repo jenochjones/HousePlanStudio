@@ -19,7 +19,7 @@ let undoStack=[], redoStack=[];
 
 function blankProject(){return {format:'houseplan-studio',version:1,name:'My House Concept',
  settings:{wallHeight:9,roofType:'gable',roofHeight:6,wallColor:'#e8ddcb',roofColor:'#5b4a42'},
- walls:[],rooms:[],openings:[],objects:[]};}
+ walls:[],rooms:[],openings:[],objects:[],roofPlanes:[]};}
 function wall(x1,y1,x2,y2,lvl=1){const w={id:uid(),kind:'wall',x1,y1,x2,y2,level:lvl,thickness:.5,color:null};project.walls.push(w);return w;}
 function room(name,x,y,w,h,lvl=1){const r={id:uid(),kind:'room',name,x,y,w,h,level:lvl,color:ROOM_COLORS[name]||'#eee'};project.rooms.push(r);return r;}
 function opening(type,w,t,width){const o={id:uid(),kind:'opening',type,wallId:w.id,t,width,
@@ -41,11 +41,12 @@ function sampleProject(){
  object('fridge',8.8,-12.4); object('bed',-13,8); object('bed',13,8); object('tub',-1.5,4); object('toilet',2,4,90);
  object('tree',-26,-18); object('tree',26,16);
 }
-function allItems(){return [...project.rooms,...project.walls,...project.openings,...project.objects];}
+function normalizeProject(){project.roofPlanes=project.roofPlanes||[];project.openings=project.openings||[];project.objects=project.objects||[];return project;}
+function allItems(){normalizeProject();return [...project.rooms,...project.walls,...project.openings,...project.objects,...project.roofPlanes];}
 function findItem(id){return allItems().find(i=>i.id===id);}
 function snapshot(){return JSON.stringify(project);}
 function pushUndo(){undoStack.push(snapshot()); if(undoStack.length>80)undoStack.shift(); redoStack=[];}
-function restore(json){project=JSON.parse(json); selected=null; syncSettingsUI(); draw(); rebuild3D(); renderProps(); autosave();}
+function restore(json){project=normalizeProject(JSON.parse(json)); selected=null; syncSettingsUI(); draw(); rebuild3D(); renderProps(); autosave();}
 function autosave(){try{localStorage.setItem('houseplan-autosave',snapshot());}catch(e){}}
 function setStatus(t){$('#status').textContent=t;}
 
@@ -86,6 +87,7 @@ function draw(){
  for(const o of project.objects){if(o.level!==level&&!ghost)continue;drawObject(o,o.level!==level);}
  for(const w of project.walls){if(w.level!==level&&!ghost)continue;drawWall(w,w.level!==level);}
  for(const o of project.openings){if(o.level!==level)continue;drawOpening(o);}
+ if($('#showRoof').checked||tool==='roof'||tool==='split'){drawFootprint();for(const rp of project.roofPlanes)drawRoofPlane(rp);}
  if(preview)drawPreview();
  updateStats();
 }
@@ -147,6 +149,11 @@ function drawPreview(){
  if(preview.kind==='wall'){const [x1,y1]=toScreen(preview.x1,preview.y1),[x2,y2]=toScreen(preview.x2,preview.y2);
   ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
   ctx.fillStyle='#e07b1f';ctx.font='bold 13px system-ui';ctx.fillText(dist(preview.x1,preview.y1,preview.x2,preview.y2).toFixed(1)+' ft',(x1+x2)/2,(y1+y2)/2-10);}
+ if(preview.kind==='roof'){const [x,y]=toScreen(Math.min(preview.x1,preview.x2),Math.min(preview.y1,preview.y2));
+  ctx.strokeRect(x,y,Math.abs(preview.x2-preview.x1)*view.scale,Math.abs(preview.y2-preview.y1)*view.scale);}
+ if(preview.kind==='split'){const [x1,y1]=toScreen(preview.x1,preview.y1),[x2,y2]=toScreen(preview.x2,preview.y2);
+  ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+  ctx.fillStyle='#e07b1f';ctx.font='bold 12px system-ui';ctx.fillText('split line',(x1+x2)/2,(y1+y2)/2-8);}
  if(preview.kind==='room'){const [x,y]=toScreen(Math.min(preview.x1,preview.x2),Math.min(preview.y1,preview.y2));
   ctx.strokeRect(x,y,Math.abs(preview.x2-preview.x1)*view.scale,Math.abs(preview.y2-preview.y1)*view.scale);}
  ctx.restore();
@@ -154,7 +161,7 @@ function drawPreview(){
 function updateStats(){
  const sq=project.rooms.reduce((s,r)=>s+r.w*r.h,0);
  const wl=project.walls.reduce((s,w)=>s+wallLen(w),0);
- $('#stats').innerHTML=`<b>${Math.round(sq).toLocaleString()} sq ft</b> of rooms<br>${project.rooms.length} rooms · ${project.walls.length} walls (${Math.round(wl)} ft)<br>${project.openings.length} doors/windows · ${project.objects.length} furnishings`;
+ $('#stats').innerHTML=`<b>${Math.round(sq).toLocaleString()} sq ft</b> of rooms<br>${project.rooms.length} rooms · ${project.walls.length} walls (${Math.round(wl)} ft)<br>${project.openings.length} doors/windows · ${project.objects.length} furnishings<br>${project.roofPlanes.length} roof plane(s)`;
 }
 function hitTest(x,y){
  for(const o of [...project.objects].reverse()){if(o.level!==level)continue;
@@ -164,6 +171,8 @@ function hitTest(x,y){
  for(const o of project.openings){if(o.level!==level)continue;const w=project.walls.find(v=>v.id===o.wallId);if(!w)continue;
   const p=wallPoint(w,o.t);if(dist(x,y,p[0],p[1])<Math.max(1,o.width/2))return o;}
  const nw=nearestWall(x,y,.8); if(nw)return nw.w;
+ if($('#showRoof').checked)for(const rp of [...project.roofPlanes].reverse())
+   if(pointInPolygon(x,y,rp.points))return rp;
  for(const r of [...project.rooms].reverse()){if(r.level!==level)continue;
   if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h)return r;}
  return null;
@@ -174,7 +183,7 @@ canvas.addEventListener('pointerdown',e=>{
  canvas.setPointerCapture(e.pointerId);
  const [px,py]=pointerPos(e);let [x,y]=toWorld(px,py);
  if(tool==='pan'||e.button===1){drag={type:'pan',px,py,ox:view.ox,oy:view.oy};return;}
- if(tool==='wall'||tool==='room'){const p=snapPoint(x,y);drag={type:tool,x1:p[0],y1:p[1]};preview={kind:tool,x1:p[0],y1:p[1],x2:p[0],y2:p[1]};return;}
+ if(['wall','room','roof','split'].includes(tool)){const p=snapPoint(x,y);drag={type:tool,x1:p[0],y1:p[1]};preview={kind:tool,x1:p[0],y1:p[1],x2:p[0],y2:p[1]};return;}
  if(tool==='door'||tool==='window'){
    const nw=nearestWall(x,y,1.6);
    if(!nw){setStatus('Click directly on a wall to place a '+tool+'.');return;}
@@ -191,9 +200,9 @@ canvas.addEventListener('pointermove',e=>{
  const [px,py]=pointerPos(e);let [x,y]=toWorld(px,py);
  if(!drag)return;
  if(drag.type==='pan'){view.ox=drag.ox+px-drag.px;view.oy=drag.oy+py-drag.py;draw();return;}
- if(drag.type==='wall'||drag.type==='room'){
+ if(['wall','room','roof','split'].includes(drag.type)){
    let p=snapPoint(x,y);
-   if(drag.type==='wall'&&e.shiftKey){ // lock to horizontal/vertical
+   if((drag.type==='wall'||drag.type==='split')&&e.shiftKey){ // lock to horizontal/vertical
      if(Math.abs(p[0]-drag.x1)>Math.abs(p[1]-drag.y1))p[1]=drag.y1;else p[0]=drag.x1;}
    preview.x2=p[0];preview.y2=p[1];draw();return;}
  if(drag.type==='move'){
@@ -202,14 +211,21 @@ canvas.addEventListener('pointermove',e=>{
    if(it.kind==='wall'){it.x1=o.x1+dx;it.y1=o.y1+dy;it.x2=o.x2+dx;it.y2=o.y2+dy;}
    else if(it.kind==='room'){it.x=o.x+dx;it.y=o.y+dy;}
    else if(it.kind==='object'){it.x=o.x+dx;it.y=o.y+dy;}
+   else if(it.kind==='roof'){it.points=o.points.map(pt=>[pt[0]+dx,pt[1]+dy]);}
    else if(it.kind==='opening'){const w=project.walls.find(v=>v.id===it.wallId);
      if(w){const nw=nearestWall(x,y,2);if(nw&&nw.w.id===w.id)it.t=clamp(nw.t,.03,.97);}}
    draw();renderProps();}
 });
 canvas.addEventListener('pointerup',e=>{
  if(!drag)return;
- if(drag.type==='wall'||drag.type==='room'){
+ if(['wall','room','roof','split'].includes(drag.type)){
    const p=preview;preview=null;
+   if(drag.type==='roof'&&Math.abs(p.x2-p.x1)>=2&&Math.abs(p.y2-p.y1)>=2){
+     pushUndo();const rp=createRoofPlane(rectPoints(p.x1,p.y1,p.x2,p.y2));
+     selected=rp.id;afterChange('Roof plane added. Drag a Split roof line across it, or set pitch/elevation in Properties.');}
+   else if(drag.type==='split'&&dist(p.x1,p.y1,p.x2,p.y2)>=1){
+     if(splitRoofPlane([p.x1,p.y1],[p.x2,p.y2]))afterChange('Roof split along that line — each plane now slopes away from it. Select a plane to adjust pitch/elevation.');
+     else setStatus('That split line did not cross a roof plane. Create one from the footprint first, then drag across it.');}
    if(drag.type==='wall'&&dist(p.x1,p.y1,p.x2,p.y2)>=1){pushUndo();const w=wall(p.x1,p.y1,p.x2,p.y2,level);selected=w.id;afterChange('Wall added: '+wallLen(w).toFixed(1)+' ft.');}
    else if(drag.type==='room'&&Math.abs(p.x2-p.x1)>=2&&Math.abs(p.y2-p.y1)>=2){
      pushUndo();const r=room($('#roomName').value,Math.min(p.x1,p.x2),Math.min(p.y1,p.y2),Math.abs(p.x2-p.x1),Math.abs(p.y2-p.y1),level);
@@ -230,6 +246,7 @@ function deleteItem(id){
  project.walls=project.walls.filter(w=>w.id!==id);
  project.rooms=project.rooms.filter(r=>r.id!==id);
  project.objects=project.objects.filter(o=>o.id!==id);
+ project.roofPlanes=project.roofPlanes.filter(r=>r.id!==id);
  project.openings=project.openings.filter(o=>o.id!==id&&o.wallId!==id);
  if(selected===id)selected=null;
 }
@@ -245,13 +262,165 @@ function fitPlan(){
  view.oy=-(Math.min(...ys)+Math.max(...ys))/2*view.scale;draw();
 }
 
+
+/* ---------- Roof planes & footprint ---------- */
+function rectPoints(x1,y1,x2,y2){const a=Math.min(x1,x2),b=Math.min(y1,y2),c=Math.max(x1,x2),d=Math.max(y1,y2);
+ return [[a,b],[c,b],[c,d],[a,d]];}
+function polygonArea(pts){let a=0;for(let i=0;i<pts.length;i++){const [x1,y1]=pts[i],[x2,y2]=pts[(i+1)%pts.length];a+=x1*y2-x2*y1;}return a/2;}
+function pointInPolygon(x,y,pts){let inside=false;
+ for(let i=0,j=pts.length-1;i<pts.length;j=i++){const [xi,yi]=pts[i],[xj,yj]=pts[j];
+  if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)inside=!inside;}
+ return inside;}
+function topLevel(){return Math.max(1,...project.walls.map(w=>w.level),...project.rooms.map(r=>r.level));}
+function roofTopElev(){return topLevel()*project.settings.wallHeight;}
+function makeRoofPlane(points,opts={}){
+ return {id:uid(),kind:'roof',points:points.map(pt=>[+pt[0],+pt[1]]),
+  pitch:opts.pitch??6,eaveElev:opts.eaveElev??roofTopElev(),dirDeg:opts.dirDeg??90};}
+function createRoofPlane(points,opts={}){
+ const rp=makeRoofPlane(points,opts);project.roofPlanes.push(rp);
+ project.settings.roofType='custom';$('#roofType').value='custom';return rp;}
+function roofPlaneHeight(rp,x,y){
+ const a=rp.dirDeg*Math.PI/180,ux=Math.cos(a),uy=Math.sin(a);
+ const projs=rp.points.map(pt=>pt[0]*ux+pt[1]*uy),maxP=Math.max(...projs);
+ return rp.eaveElev+(maxP-(x*ux+y*uy))*rp.pitch/12;}
+/* Building footprint = union of the top level's rooms (fallback: its walls' bounds) */
+function footprintRects(){
+ const lv=topLevel();
+ const walls=project.walls.filter(w=>w.level===lv);
+ const roomRects=project.rooms.filter(r=>r.level===lv).map(r=>({x:r.x,y:r.y,w:r.w,h:r.h}));
+ if(walls.length>=3){
+  // Flood-fill the cells enclosed by the top level's walls: the true footprint,
+  // including hallways and any space the room rectangles don't cover.
+  const xs=[...new Set([...walls.flatMap(w=>[w.x1,w.x2]),...roomRects.flatMap(r=>[r.x,r.x+r.w])])].sort((a,b)=>a-b);
+  const ys=[...new Set([...walls.flatMap(w=>[w.y1,w.y2]),...roomRects.flatMap(r=>[r.y,r.y+r.h])])].sort((a,b)=>a-b);
+  const X=[xs[0]-1,...xs,xs[xs.length-1]+1],Y=[ys[0]-1,...ys,ys[ys.length-1]+1];
+  const blockedV=(x,y0,y1)=>walls.some(w=>Math.abs(w.x1-x)<1e-6&&Math.abs(w.x2-x)<1e-6&&
+    Math.min(Math.max(w.y1,w.y2),y1)-Math.max(Math.min(w.y1,w.y2),y0)>1e-6);
+  const blockedH=(y,x0,x1)=>walls.some(w=>Math.abs(w.y1-y)<1e-6&&Math.abs(w.y2-y)<1e-6&&
+    Math.min(Math.max(w.x1,w.x2),x1)-Math.max(Math.min(w.x1,w.x2),x0)>1e-6);
+  const nx=X.length-1,ny=Y.length-1,outside=new Set(['0,0']),queue=[[0,0]];
+  while(queue.length){const [i,j]=queue.pop();
+   const tryCell=(ni,nj,blocked)=>{const k=ni+','+nj;
+     if(ni<0||nj<0||ni>=nx||nj>=ny||blocked||outside.has(k))return;
+     outside.add(k);queue.push([ni,nj]);};
+   tryCell(i+1,j,blockedV(X[i+1],Y[j],Y[j+1]));
+   tryCell(i-1,j,blockedV(X[i],Y[j],Y[j+1]));
+   tryCell(i,j+1,blockedH(Y[j+1],X[i],X[i+1]));
+   tryCell(i,j-1,blockedH(Y[j],X[i],X[i+1]));}
+  const cells=[];
+  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++)
+   if(!outside.has(i+','+j))cells.push({x:X[i],y:Y[j],w:X[i+1]-X[i],h:Y[j+1]-Y[j]});
+  const area=cells.reduce((sum,r)=>sum+r.w*r.h,0);
+  const roomArea=roomRects.reduce((sum,r)=>sum+r.w*r.h,0);
+  if(cells.length&&area>=roomArea*.5)return cells; // else walls leak: fall through
+ }
+ if(roomRects.length)return roomRects;
+ const all=project.rooms.map(r=>({x:r.x,y:r.y,w:r.w,h:r.h}));
+ if(all.length)return all;
+ const b=bounds();return [{x:b.minX,y:b.minY,w:b.maxX-b.minX,h:b.maxY-b.minY}];
+}
+function footprintOutline(){
+ const rects=footprintRects();
+ const xs=[...new Set(rects.flatMap(r=>[r.x,r.x+r.w]))].sort((a,b)=>a-b);
+ const ys=[...new Set(rects.flatMap(r=>[r.y,r.y+r.h]))].sort((a,b)=>a-b);
+ const inside=(cx,cy)=>rects.some(r=>cx>r.x&&cx<r.x+r.w&&cy>r.y&&cy<r.y+r.h);
+ const cell=(i,j)=>i>=0&&j>=0&&i<xs.length-1&&j<ys.length-1&&inside((xs[i]+xs[i+1])/2,(ys[j]+ys[j+1])/2);
+ const edges=[];
+ for(let i=0;i<xs.length-1;i++)for(let j=0;j<ys.length-1;j++){if(!cell(i,j))continue;
+  if(!cell(i,j-1))edges.push([xs[i],ys[j],xs[i+1],ys[j]]);
+  if(!cell(i+1,j))edges.push([xs[i+1],ys[j],xs[i+1],ys[j+1]]);
+  if(!cell(i,j+1))edges.push([xs[i+1],ys[j+1],xs[i],ys[j+1]]);
+  if(!cell(i-1,j))edges.push([xs[i],ys[j+1],xs[i],ys[j]]);}
+ const byStart=new Map();
+ edges.forEach((e,idx)=>{const k=e[0]+','+e[1];if(!byStart.has(k))byStart.set(k,[]);byStart.get(k).push(idx);});
+ const used=new Set(),loops=[];
+ edges.forEach((e,idx)=>{if(used.has(idx))return;
+  const loop=[];let cur=idx;
+  while(cur!==undefined&&!used.has(cur)){used.add(cur);const ed=edges[cur];
+   loop.push([ed[0],ed[1]]);
+   cur=(byStart.get(ed[2]+','+ed[3])||[]).find(k=>!used.has(k));}
+  // drop collinear points
+  const clean=loop.filter((pt,i)=>{const a=loop[(i+loop.length-1)%loop.length],b=loop[(i+1)%loop.length];
+   return Math.abs((pt[0]-a[0])*(b[1]-pt[1])-(pt[1]-a[1])*(b[0]-pt[0]))>1e-9;});
+  if(clean.length>=3)loops.push(clean);});
+ return loops.length?loops:[rectPoints(xs[0],ys[0],xs[xs.length-1],ys[ys.length-1])];
+}
+function drawFootprint(){
+ ctx.save();ctx.strokeStyle='rgba(224,123,31,.85)';ctx.setLineDash([7,5]);ctx.lineWidth=2;
+ for(const loop of footprintOutline()){ctx.beginPath();
+  loop.forEach((pt,i)=>{const [x,y]=toScreen(pt[0],pt[1]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+  ctx.closePath();ctx.stroke();}
+ ctx.restore();
+}
+function drawRoofPlane(rp){
+ ctx.save();ctx.beginPath();
+ rp.points.forEach((pt,i)=>{const [x,y]=toScreen(pt[0],pt[1]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+ ctx.closePath();
+ ctx.fillStyle=selected===rp.id?'rgba(242,165,65,.45)':'rgba(120,90,70,.32)';ctx.fill();
+ ctx.strokeStyle=selected===rp.id?'#e07b1f':'#7a5c48';ctx.lineWidth=selected===rp.id?3:2;ctx.stroke();
+ // downslope arrow + label at centroid
+ const cx=rp.points.reduce((s,pt)=>s+pt[0],0)/rp.points.length;
+ const cy=rp.points.reduce((s,pt)=>s+pt[1],0)/rp.points.length;
+ const a=rp.dirDeg*Math.PI/180,[sx,sy]=toScreen(cx,cy);
+ const ex=sx+Math.cos(a)*34,ey=sy+Math.sin(a)*34;
+ ctx.strokeStyle='#5b4a42';ctx.fillStyle='#5b4a42';ctx.lineWidth=2.5;
+ ctx.beginPath();ctx.moveTo(sx-Math.cos(a)*20,sy-Math.sin(a)*20);ctx.lineTo(ex,ey);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(ex,ey);
+ ctx.lineTo(ex-Math.cos(a-.45)*11,ey-Math.sin(a-.45)*11);
+ ctx.lineTo(ex-Math.cos(a+.45)*11,ey-Math.sin(a+.45)*11);ctx.closePath();ctx.fill();
+ ctx.font='600 11px system-ui';ctx.textAlign='center';
+ ctx.fillText(`${rp.pitch}/12 · eave ${rp.eaveElev}′`,sx,sy+26);
+ ctx.restore();
+}
+function clipHalfPlane(pts,a,b,keep){
+ const vx=b[0]-a[0],vy=b[1]-a[1];
+ const side=pt=>vx*(pt[1]-a[1])-vy*(pt[0]-a[0]); // cross(v, pt-a)
+ const out=[];
+ for(let i=0;i<pts.length;i++){const cur=pts[i],nxt=pts[(i+1)%pts.length];
+  const sc=side(cur)*keep,sn=side(nxt)*keep;
+  if(sc>=-1e-9)out.push(cur);
+  if((sc>0)!==(sn>0)&&Math.abs(sc-sn)>1e-12){
+   const t=sc/(sc-sn);out.push([cur[0]+(nxt[0]-cur[0])*t,cur[1]+(nxt[1]-cur[1])*t]);}}
+ return out;
+}
+function segmentsIntersect(a,b,c,d){
+ const cross=(o,p,q)=>(p[0]-o[0])*(q[1]-o[1])-(p[1]-o[1])*(q[0]-o[0]);
+ const d1=cross(c,d,a),d2=cross(c,d,b),d3=cross(a,b,c),d4=cross(a,b,d);
+ return ((d1>0)!==(d2>0))&&((d3>0)!==(d4>0));}
+function splitRoofPlane(a,b){
+ let best=null;
+ const mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+ const segCrosses=pts=>pointInPolygon(mid[0],mid[1],pts)||
+   pts.some((pt,i)=>segmentsIntersect(a,b,pt,pts[(i+1)%pts.length]));
+ for(const rp of project.roofPlanes){if(!segCrosses(rp.points))continue;
+  const p1=clipHalfPlane(rp.points,a,b,1),p2=clipHalfPlane(rp.points,a,b,-1);
+  const a1=Math.abs(polygonArea(p1)),a2=Math.abs(polygonArea(p2));
+  if(p1.length>=3&&p2.length>=3&&a1>2&&a2>2&&(!best||a1+a2<best.total))
+   best={rp,p1,p2,total:a1+a2};}
+ if(!best)return false;
+ pushUndo();
+ const vx=b[0]-a[0],vy=b[1]-a[1],L=Math.hypot(vx,vy)||1;
+ const nx=-vy/L,ny=vx/L; // normal to the split line
+ const mk=pts=>{
+  const cx=pts.reduce((s,pt)=>s+pt[0],0)/pts.length,cy=pts.reduce((s,pt)=>s+pt[1],0)/pts.length;
+  const sign=Math.sign((cx-a[0])*nx+(cy-a[1])*ny)||1;
+  // downslope away from the split line, so the line becomes a ridge
+  const dirDeg=Math.atan2(sign*ny,sign*nx)*180/Math.PI;
+  return makeRoofPlane(pts,{pitch:best.rp.pitch||6,eaveElev:best.rp.eaveElev,dirDeg});};
+ const n1=mk(best.p1),n2=mk(best.p2);
+ project.roofPlanes=project.roofPlanes.filter(r=>r.id!==best.rp.id);
+ project.roofPlanes.push(n1,n2);
+ project.settings.roofType='custom';$('#roofType').value='custom';
+ selected=n1.id;return true;
+}
+
 /* ---------- Properties panel ---------- */
 function field(label,key,val,step=0.5,type='number'){
  return `<div class="propField"><label>${label}<input data-prop="${key}" type="${type}" step="${step}" value="${val}"></label></div>`;}
 function renderProps(){
  const it=findItem(selected),body=$('#propBody');
  if(!it){body.innerHTML='<p class="hint">Select a wall, room, door, window, or piece of furniture to edit its size, position, and color here.</p>';return;}
- let h=`<p><b>${it.kind==='opening'?it.type:it.kind==='room'?it.name:it.kind==='object'?it.type:'Wall'}</b> · Level ${it.level}</p>`;
+ let h=`<p><b>${it.kind==='opening'?it.type:it.kind==='room'?it.name:it.kind==='object'?it.type:it.kind==='roof'?'Roof plane':'Wall'}</b>${it.level?' · Level '+it.level:''}</p>`;
  if(it.kind==='room'){
    h+=`<div class="propField"><label>Name<input data-prop="name" type="text" value="${it.name}"></label></div>`;
    h+='<div class="propGrid">'+field('X (ft)','x',it.x)+field('Y (ft)','y',it.y)+field('Width (ft)','w',it.w)+field('Depth (ft)','h',it.h)+'</div>';
@@ -263,6 +432,13 @@ function renderProps(){
  } else if(it.kind==='opening'){
    h+='<div class="propGrid">'+field('Width (ft)','width',it.width)+field('Height (ft)','height',it.height)+
       field('Sill height (ft)','sill',it.sill)+field('Position along wall (0–1)','t',(+it.t).toFixed(2),0.01)+'</div>';
+ } else if(it.kind==='roof'){
+   const deg=(Math.atan(it.pitch/12)*180/Math.PI).toFixed(1);
+   h+='<div class="propGrid">'+field('Slope / pitch (rise per 12)','pitch',it.pitch,0.5)+
+      field('Eave elevation (ft)','eaveElev',it.eaveElev,0.5)+'</div>';
+   h+=field('Downslope direction (° · 0=E, 90=S, 180=W, -90=N)','dirDeg',Math.round(it.dirDeg),15);
+   h+='<div class="row"><button data-dir="-90">↑ N</button><button data-dir="0">→ E</button><button data-dir="90">↓ S</button><button data-dir="180">← W</button></div>';
+   h+=`<p class="hint">Pitch ${it.pitch}/12 ≈ ${deg}°. Eave elevation is the height of the plane's low edge; the high edge rises by pitch × run. Area ≈ ${Math.round(Math.abs(polygonArea(it.points)))} sq ft (plan).</p>`;
  } else if(it.kind==='object'){
    h+='<div class="propGrid">'+field('X (ft)','x',it.x)+field('Y (ft)','y',it.y)+field('Width (ft)','w',it.w)+field('Depth (ft)','d',it.d)+'</div>';
    h+=field('Rotation (°)','rot',it.rot,15)+field('Color','color',it.color,0,'color');
@@ -276,6 +452,7 @@ function renderProps(){
    afterChange('Updated.');
  }));
  const d=$('#propDup'),x=$('#propDel');
+ body.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>{pushUndo();it.dirDeg=parseFloat(b.dataset.dir);afterChange('Downslope direction set.');});
  if(d)d.onclick=duplicateSelected; if(x)x.onclick=()=>{pushUndo();deleteItem(it.id);afterChange('Deleted.');};
 }
 function duplicateSelected(){
@@ -284,7 +461,8 @@ function duplicateSelected(){
  if(c.kind==='wall'){c.x1+=2;c.y1+=2;c.x2+=2;c.y2+=2;}
  if(c.kind==='room'||c.kind==='object'){c.x+=2;c.y+=2;}
  if(c.kind==='opening')c.t=clamp(c.t+.12,.03,.97);
- project[{wall:'walls',room:'rooms',opening:'openings',object:'objects'}[c.kind]].push(c);
+ if(c.kind==='roof')c.points=c.points.map(pt=>[pt[0]+2,pt[1]+2]);
+ project[{wall:'walls',room:'rooms',opening:'openings',object:'objects',roof:'roofPlanes'}[c.kind]].push(c);
  selected=c.id;afterChange('Duplicated.');
 }
 
@@ -294,7 +472,18 @@ $('#toolGrid').addEventListener('click',e=>{const b=e.target.closest('[data-tool
  canvas.style.cursor=tool==='pan'?'grab':'crosshair';});
 function setLevel(n){level=n;$('#level1').classList.toggle('active',n===1);$('#level2').classList.toggle('active',n===2);selected=null;draw();renderProps();setStatus('Editing level '+n+'.');}
 $('#level1').onclick=()=>setLevel(1);$('#level2').onclick=()=>setLevel(2);
-$('#showOtherLevel').onchange=draw;$('#snap').onchange=draw;
+$('#showOtherLevel').onchange=draw;$('#snap').onchange=draw;$('#showRoof').onchange=draw;
+$('#footprintPlanesBtn').onclick=()=>{
+  if(project.roofPlanes.length&&!confirm('Replace the current roof planes with plane(s) matching the building footprint?'))return;
+  pushUndo();const loops=footprintOutline();
+  project.roofPlanes=loops.map(pts=>makeRoofPlane(pts));
+  project.settings.roofType='custom';$('#roofType').value='custom';
+  selected=project.roofPlanes[0]?.id||null;
+  afterChange('Roof plane(s) created from the footprint. Drag Split roof lines across to form ridges, then set each plane\'s pitch and eave elevation.');
+};
+$('#clearRoofBtn').onclick=()=>{if(!project.roofPlanes.length)return;
+  if(!confirm('Remove all custom roof planes?'))return;
+  pushUndo();project.roofPlanes=[];selected=null;afterChange('Roof planes cleared.');};
 function syncSettingsUI(){
  $('#projectName').value=project.name;
  $('#wallHeight').value=project.settings.wallHeight;$('#roofType').value=project.settings.roofType;
@@ -336,7 +525,7 @@ $('#openProject').addEventListener('change',async e=>{
    if(!data||!Array.isArray(data.walls)||!Array.isArray(data.rooms))throw new Error('bad format');
    pushUndo();project=Object.assign(blankProject(),data);
    project.settings=Object.assign(blankProject().settings,data.settings||{});
-   project.openings=data.openings||[];project.objects=data.objects||[];
+   project.openings=data.openings||[];project.objects=data.objects||[];project.roofPlanes=data.roofPlanes||[];
    selected=null;syncSettingsUI();fitPlan();rebuild3D();renderProps();autosave();
    setStatus('Opened “'+project.name+'”.');
  }catch(err){setStatus('That file is not a HousePlan Studio project (.house.json).');}
@@ -476,33 +665,84 @@ function buildObject(o,H){
   default: box(g,w,2.5,d,0,1.25,0,c);
  }
 }
+function distToSegment(px,py,x1,y1,x2,y2){
+ const dx=x2-x1,dy=y2-y1,L2=dx*dx+dy*dy||1;
+ const t=clamp(((px-x1)*dx+(py-y1)*dy)/L2,0,1);
+ return dist(px,py,x1+dx*t,y1+dy*t);}
 function buildRoof(H,maxLevel){
  const type=project.settings.roofType;if(type==='none')return;
- const b=bounds(),w=b.maxX-b.minX+3,d=b.maxY-b.minY+3;
- const cx=(b.minX+b.maxX)/2,cz=(b.minY+b.maxY)/2,yTop=maxLevel*H,rh=project.settings.roofHeight;
- const color=project.settings.roofColor;
- if(type==='flat'){box(houseGroup,w,.7,d,cx,yTop+.35,cz,color);return;}
- if(type==='hip'){
-   const cone=new THREE.Mesh(new THREE.ConeGeometry(1,rh,4),mat(color,.95));
-   cone.scale.set(w/Math.SQRT2,1,d/Math.SQRT2);cone.rotation.y=Math.PI/4;
-   cone.position.set(cx,yTop+rh/2,cz);cone.castShadow=true;houseGroup.add(cone);return;
- }
- // gable: two sloped slabs + triangle ends, ridge along the longer axis
- const alongX=w>=d, span=alongX?d:w, len=alongX?w:d;
- const slope=Math.hypot(span/2,rh), pitch=Math.atan2(rh,span/2);
- for(const s of[-1,1]){
-   const slab=box(houseGroup,alongX?len:slope,.35,alongX?slope:len,0,0,0,color);
-   if(alongX){slab.position.set(cx,yTop+rh/2,cz+s*span/4);slab.rotation.x=s*pitch;}
-   else{slab.position.set(cx+s*span/4,yTop+rh/2,cz);slab.rotation.z=-s*pitch;}
- }
- const shape=new THREE.Shape();shape.moveTo(-span/2,0);shape.lineTo(span/2,0);shape.lineTo(0,rh);shape.closePath();
- for(const s of[-1,1]){
-   const tri=new THREE.Mesh(new THREE.ShapeGeometry(shape),
-     new THREE.MeshStandardMaterial({color:new THREE.Color(project.settings.wallColor),side:THREE.DoubleSide,roughness:.9}));
-   if(alongX){tri.position.set(cx+s*(len/2-1.5),yTop,cz);tri.rotation.y=Math.PI/2;}
-   else{tri.position.set(cx,yTop,cz+s*(len/2-1.5));}
-   tri.castShadow=true;houseGroup.add(tri);
- }
+ const yTop=maxLevel*H,rh=project.settings.roofHeight,color=project.settings.roofColor;
+ if(type==='custom'){for(const rp of project.roofPlanes)buildRoofPlane(rp,color);return;}
+ /* Auto roof clipped exactly to the building footprint (no overhang) */
+ const rects=footprintRects(),loops=footprintOutline();
+ const minX=Math.min(...rects.map(r=>r.x)),maxX=Math.max(...rects.map(r=>r.x+r.w));
+ const minY=Math.min(...rects.map(r=>r.y)),maxY=Math.max(...rects.map(r=>r.y+r.h));
+ const spanX=maxX-minX,spanY=maxY-minY,cx=(minX+maxX)/2,cy=(minY+maxY)/2;
+ const heightAt=(x,y)=>{
+  if(type==='flat')return yTop+.35;
+  if(type==='hip'){
+    let d=1e9;for(const loop of loops)for(let i=0;i<loop.length;i++){
+      const a=loop[i],b=loop[(i+1)%loop.length];
+      d=Math.min(d,distToSegment(x,y,a[0],a[1],b[0],b[1]));}
+    const slope=rh/Math.max(1,Math.min(spanX,spanY)/2);
+    return yTop+Math.min(rh,d*slope);}
+  // gable: ridge along the longer axis through the footprint center
+  const alongX=spanX>=spanY,off=alongX?Math.abs(y-cy)/(spanY/2||1):Math.abs(x-cx)/(spanX/2||1);
+  return yTop+rh*Math.max(0,1-off);};
+ // grid over the footprint, including every room edge so the eave matches exactly
+ const coords=(lo,hi,edges)=>{const set=new Set([lo,hi,...edges]);
+   for(let v=Math.ceil(lo*2)/2;v<hi;v+=.5)set.add(v);
+   return [...set].filter(v=>v>=lo&&v<=hi).sort((a,b)=>a-b);};
+ const xs=coords(minX,maxX,rects.flatMap(r=>[r.x,r.x+r.w]));
+ const ys=coords(minY,maxY,rects.flatMap(r=>[r.y,r.y+r.h]));
+ const inside=(x,y)=>rects.some(r=>x>r.x&&x<r.x+r.w&&y>r.y&&y<r.y+r.h);
+ const pos=[];
+ const tri=(a,b,c)=>{for(const pt of[a,b,c])pos.push(pt[0],heightAt(pt[0],pt[1]),pt[1]);};
+ for(let i=0;i<xs.length-1;i++)for(let j=0;j<ys.length-1;j++){
+   if(!inside((xs[i]+xs[i+1])/2,(ys[j]+ys[j+1])/2))continue;
+   const a=[xs[i],ys[j]],b=[xs[i+1],ys[j]],c=[xs[i+1],ys[j+1]],d=[xs[i],ys[j+1]];
+   tri(a,c,b);tri(a,d,c);}
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+ geo.computeVertexNormals();
+ const roof=new THREE.Mesh(geo,new THREE.MeshStandardMaterial(
+   {color:new THREE.Color(color),roughness:.95,side:THREE.DoubleSide}));
+ roof.castShadow=true;roof.receiveShadow=true;houseGroup.add(roof);
+ // close gable ends / flat-roof edge down to the wall top along the footprint
+ const skirt=[];
+ for(const loop of loops)for(let i=0;i<loop.length;i++){
+   const a=loop[i],b=loop[(i+1)%loop.length],ha=heightAt(a[0],a[1]),hb=heightAt(b[0],b[1]);
+   if(ha<=yTop+.01&&hb<=yTop+.01)continue;
+   skirt.push(a[0],yTop,a[1], b[0],yTop,b[1], b[0],hb,b[1],
+              a[0],yTop,a[1], b[0],hb,b[1], a[0],ha,a[1]);}
+ if(skirt.length){
+   const sg=new THREE.BufferGeometry();
+   sg.setAttribute('position',new THREE.Float32BufferAttribute(skirt,3));
+   sg.computeVertexNormals();
+   const wall=new THREE.Mesh(sg,new THREE.MeshStandardMaterial(
+     {color:new THREE.Color(project.settings.wallColor),roughness:.9,side:THREE.DoubleSide}));
+   wall.castShadow=true;wall.receiveShadow=true;houseGroup.add(wall);}
+}
+function buildRoofPlane(rp,color){
+ const contour=rp.points.map(pt=>new THREE.Vector2(pt[0],pt[1]));
+ const faces=THREE.ShapeUtils.triangulateShape(contour,[]);
+ const pos=[];
+ for(const f of faces)for(const idx of f){
+   const pt=rp.points[idx];pos.push(pt[0],roofPlaneHeight(rp,pt[0],pt[1]),pt[1]);}
+ const geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+ geo.computeVertexNormals();
+ const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial(
+   {color:new THREE.Color(color),roughness:.95,side:THREE.DoubleSide}));
+ mesh.castShadow=true;mesh.receiveShadow=true;houseGroup.add(mesh);
+ // ridge/eave edge lines so split lines read in 3D
+ const edgePts=[];
+ for(let i=0;i<rp.points.length;i++){const a=rp.points[i],b=rp.points[(i+1)%rp.points.length];
+   edgePts.push(a[0],roofPlaneHeight(rp,a[0],a[1])+.03,a[1],
+                b[0],roofPlaneHeight(rp,b[0],b[1])+.03,b[1]);}
+ const eg=new THREE.BufferGeometry();
+ eg.setAttribute('position',new THREE.Float32BufferAttribute(edgePts,3));
+ houseGroup.add(new THREE.LineSegments(eg,new THREE.LineBasicMaterial({color:0x3d2f28})));
 }
 function resize3D(){const r=host.getBoundingClientRect();if(r.width<10)return;
  renderer.setSize(r.width,r.height);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}
@@ -527,7 +767,7 @@ $('#enterVrBtn').onclick=async()=>{
 
 /* ---------- Init ---------- */
 try{const saved=localStorage.getItem('houseplan-autosave');
-  if(saved){project=JSON.parse(saved);}else sampleProject();
+  if(saved){project=normalizeProject(JSON.parse(saved));}else sampleProject();
 }catch(e){sampleProject();}
 syncSettingsUI();renderProps();
 new ResizeObserver(()=>{resizeCanvas();resize3D();}).observe($('#panes'));
