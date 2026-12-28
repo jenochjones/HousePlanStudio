@@ -18,7 +18,7 @@ let view={scale:17,ox:0,oy:0};
 let undoStack=[], redoStack=[];
 
 function blankProject(){return {format:'houseplan-studio',version:1,name:'My House Concept',
- settings:{wallHeight:9,roofType:'gable',roofHeight:6,wallColor:'#e8ddcb',roofColor:'#5b4a42'},
+ settings:{wallHeight:9,roofType:'gable',roofHeight:6,wallColor:'#e8ddcb',roofColor:'#5b4a42',numLevels:2,hasBasement:false},
  walls:[],rooms:[],openings:[],objects:[],roofPlanes:[]};}
 function wall(x1,y1,x2,y2,lvl=1){const w={id:uid(),kind:'wall',x1,y1,x2,y2,level:lvl,thickness:.5,color:null};project.walls.push(w);return w;}
 function room(name,x,y,w,h,lvl=1){const r={id:uid(),kind:'room',name,x,y,w,h,level:lvl,color:ROOM_COLORS[name]||'#eee'};project.rooms.push(r);return r;}
@@ -27,7 +27,7 @@ function opening(type,w,t,width){const o={id:uid(),kind:'opening',type,wallId:w.
 function object(type,x,y,rot=0){const [w,d]=OBJ[type];const o={id:uid(),kind:'object',type,x,y,w,d,rot,level,color:OBJ[type][3]};project.objects.push(o);return o;}
 
 function sampleProject(){
- project=blankProject(); project.name='Sample Ranch House';
+ project=blankProject(); project.name='Sample Ranch House'; project.settings.numLevels=1;
  room('Living Room',-20,-14,18,16); room('Kitchen',-2,-14,12,12); room('Dining Room',10,-14,10,12);
  room('Primary Bedroom',-20,2,16,12); room('Bathroom',-4,2,8,8); room('Bedroom',4,2,16,12); room('Hallway',-4,10,8,4);
  const s=wall(-20,-14,20,-14), e=wall(20,-14,20,14), n=wall(20,14,-20,14), w=wall(-20,14,-20,-14);
@@ -41,7 +41,12 @@ function sampleProject(){
  object('fridge',8.8,-12.4); object('bed',-13,8); object('bed',13,8); object('tub',-1.5,4); object('toilet',2,4,90);
  object('tree',-26,-18); object('tree',26,16);
 }
-function normalizeProject(){project.roofPlanes=project.roofPlanes||[];project.openings=project.openings||[];project.objects=project.objects||[];return project;}
+function normalizeProject(){project.roofPlanes=project.roofPlanes||[];project.openings=project.openings||[];project.objects=project.objects||[];
+ project.settings=Object.assign(blankProject().settings,project.settings||{});
+ project.settings.numLevels=clamp(Math.round(project.settings.numLevels)||2,1,5);
+ project.settings.hasBasement=!!project.settings.hasBasement;return project;}
+function levelBaseY(lvl,H=project.settings.wallHeight){return lvl===-1?-H:(lvl-1)*H;}
+function levelLabel(lvl){return lvl==='roof'?'Roof':lvl===-1?'Basement':'Level '+lvl;}
 function allItems(){normalizeProject();return [...project.rooms,...project.walls,...project.openings,...project.objects,...project.roofPlanes];}
 function findItem(id){return allItems().find(i=>i.id===id);}
 function snapshot(){return JSON.stringify(project);}
@@ -82,12 +87,13 @@ function draw(){
  // axes
  const [ax,ay]=toScreen(0,0);ctx.strokeStyle='#c9bfa8';ctx.beginPath();ctx.moveTo(ax,0);ctx.lineTo(ax,r.height);ctx.moveTo(0,ay);ctx.lineTo(r.width,ay);ctx.stroke();
 
- const ghost=$('#showOtherLevel').checked;
- for(const rm of project.rooms){if(rm.level!==level&&!ghost)continue;drawRoom(rm,rm.level!==level);}
- for(const o of project.objects){if(o.level!==level&&!ghost)continue;drawObject(o,o.level!==level);}
- for(const w of project.walls){if(w.level!==level&&!ghost)continue;drawWall(w,w.level!==level);}
- for(const o of project.openings){if(o.level!==level)continue;drawOpening(o);}
- if($('#showRoof').checked||tool==='roof'||tool==='split'){drawFootprint();for(const rp of project.roofPlanes)drawRoofPlane(rp);}
+ const ghost=$('#showOtherLevel').checked, onRoof=level==='roof';
+ const shownLevel=onRoof?topLevel():level;
+ for(const rm of project.rooms){if(rm.level!==shownLevel&&!(ghost&&!onRoof))continue;drawRoom(rm,rm.level!==shownLevel||onRoof);}
+ if(!onRoof)for(const o of project.objects){if(o.level!==level&&!ghost)continue;drawObject(o,o.level!==level);}
+ for(const w of project.walls){if(w.level!==shownLevel&&!(ghost&&!onRoof))continue;drawWall(w,w.level!==shownLevel||onRoof);}
+ if(!onRoof)for(const o of project.openings){if(o.level!==level)continue;drawOpening(o);}
+ if(onRoof||$('#showRoof').checked||tool==='roof'||tool==='split'){drawFootprint();for(const rp of project.roofPlanes)drawRoofPlane(rp);}
  if(preview)drawPreview();
  updateStats();
 }
@@ -161,9 +167,11 @@ function drawPreview(){
 function updateStats(){
  const sq=project.rooms.reduce((s,r)=>s+r.w*r.h,0);
  const wl=project.walls.reduce((s,w)=>s+wallLen(w),0);
- $('#stats').innerHTML=`<b>${Math.round(sq).toLocaleString()} sq ft</b> of rooms<br>${project.rooms.length} rooms · ${project.walls.length} walls (${Math.round(wl)} ft)<br>${project.openings.length} doors/windows · ${project.objects.length} furnishings<br>${project.roofPlanes.length} roof plane(s)`;
+ $('#stats').innerHTML=`<b>${Math.round(sq).toLocaleString()} sq ft</b> of rooms · ${project.settings.numLevels} level(s)${project.settings.hasBasement?' + basement':''}<br>${project.rooms.length} rooms · ${project.walls.length} walls (${Math.round(wl)} ft)<br>${project.openings.length} doors/windows · ${project.objects.length} furnishings<br>${project.roofPlanes.length} roof plane(s)`;
 }
 function hitTest(x,y){
+ if(level==='roof'){for(const rp of [...project.roofPlanes].reverse())
+   if(pointInPolygon(x,y,rp.points))return rp;return null;}
  for(const o of [...project.objects].reverse()){if(o.level!==level)continue;
   const a=-o.rot*Math.PI/180,dx=x-o.x,dy=y-o.y;
   const lx=dx*Math.cos(a)-dy*Math.sin(a),ly=dx*Math.sin(a)+dy*Math.cos(a);
@@ -182,6 +190,8 @@ function pointerPos(e){const r=canvas.getBoundingClientRect();return [e.clientX-
 canvas.addEventListener('pointerdown',e=>{
  canvas.setPointerCapture(e.pointerId);
  const [px,py]=pointerPos(e);let [x,y]=toWorld(px,py);
+ if(level==='roof'&&!['select','roof','split','pan','erase'].includes(tool)){
+   setStatus('You are on the Roof level — use Roof plane / Split roof here, or pick a floor level to edit walls and rooms.');return;}
  if(tool==='pan'||e.button===1){drag={type:'pan',px,py,ox:view.ox,oy:view.oy};return;}
  if(['wall','room','roof','split'].includes(tool)){const p=snapPoint(x,y);drag={type:tool,x1:p[0],y1:p[1]};preview={kind:tool,x1:p[0],y1:p[1],x2:p[0],y2:p[1]};return;}
  if(tool==='door'||tool==='window'){
@@ -271,8 +281,8 @@ function pointInPolygon(x,y,pts){let inside=false;
  for(let i=0,j=pts.length-1;i<pts.length;j=i++){const [xi,yi]=pts[i],[xj,yj]=pts[j];
   if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)inside=!inside;}
  return inside;}
-function topLevel(){return Math.max(1,...project.walls.map(w=>w.level),...project.rooms.map(r=>r.level));}
-function roofTopElev(){return topLevel()*project.settings.wallHeight;}
+function topLevel(){return project.settings.numLevels;}
+function roofTopElev(){return levelBaseY(topLevel())+project.settings.wallHeight;}
 function makeRoofPlane(points,opts={}){
  return {id:uid(),kind:'roof',points:points.map(pt=>[+pt[0],+pt[1]]),
   pitch:opts.pitch??6,eaveElev:opts.eaveElev??roofTopElev(),dirDeg:opts.dirDeg??90};}
@@ -420,7 +430,7 @@ function field(label,key,val,step=0.5,type='number'){
 function renderProps(){
  const it=findItem(selected),body=$('#propBody');
  if(!it){body.innerHTML='<p class="hint">Select a wall, room, door, window, or piece of furniture to edit its size, position, and color here.</p>';return;}
- let h=`<p><b>${it.kind==='opening'?it.type:it.kind==='room'?it.name:it.kind==='object'?it.type:it.kind==='roof'?'Roof plane':'Wall'}</b>${it.level?' · Level '+it.level:''}</p>`;
+ let h=`<p><b>${it.kind==='opening'?it.type:it.kind==='room'?it.name:it.kind==='object'?it.type:it.kind==='roof'?'Roof plane':'Wall'}</b>${it.level!==undefined?' · '+levelLabel(it.level):''}</p>`;
  if(it.kind==='room'){
    h+=`<div class="propField"><label>Name<input data-prop="name" type="text" value="${it.name}"></label></div>`;
    h+='<div class="propGrid">'+field('X (ft)','x',it.x)+field('Y (ft)','y',it.y)+field('Width (ft)','w',it.w)+field('Depth (ft)','h',it.h)+'</div>';
@@ -470,8 +480,30 @@ function duplicateSelected(){
 $('#toolGrid').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(!b)return;
  tool=b.dataset.tool;document.querySelectorAll('#toolGrid button').forEach(v=>v.classList.toggle('active',v===b));
  canvas.style.cursor=tool==='pan'?'grab':'crosshair';});
-function setLevel(n){level=n;$('#level1').classList.toggle('active',n===1);$('#level2').classList.toggle('active',n===2);selected=null;draw();renderProps();setStatus('Editing level '+n+'.');}
-$('#level1').onclick=()=>setLevel(1);$('#level2').onclick=()=>setLevel(2);
+function renderLevelButtons(){
+ const H=project.settings.wallHeight,levels=[];
+ if(project.settings.hasBasement)levels.push(-1);
+ for(let i=1;i<=project.settings.numLevels;i++)levels.push(i);
+ levels.push('roof');
+ $('#levelList').innerHTML=levels.map(l=>{
+   const elev=l==='roof'?roofTopElev():levelBaseY(l,H);
+   const icon=l==='roof'?'⌂':l===-1?'▽':'▭';
+   return `<button data-level="${l}" class="${String(level)===String(l)?'active':''}">${icon} ${levelLabel(l)}<span class="elev">${elev}′</span></button>`;}).join('');
+ $('#levelList').querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{
+   const v=b.dataset.level;setLevel(v==='roof'?'roof':parseInt(v));});
+}
+function setLevel(n){level=n;selected=null;renderLevelButtons();draw();renderProps();
+ setStatus(n==='roof'?'Roof level — draw roof planes and split lines over the top floor.'
+   :'Editing '+levelLabel(n)+' (floor at '+levelBaseY(n)+' ft).');}
+$('#numLevels').addEventListener('change',e=>{
+ pushUndo();project.settings.numLevels=clamp(Math.round(parseFloat(e.target.value))||1,1,5);
+ e.target.value=project.settings.numLevels;
+ if(typeof level==='number'&&level>project.settings.numLevels)level=project.settings.numLevels;
+ renderLevelButtons();afterChange(project.settings.numLevels+' level(s) above ground; roof sits at '+roofTopElev()+' ft.');});
+$('#hasBasement').addEventListener('change',e=>{
+ pushUndo();project.settings.hasBasement=e.target.checked;
+ if(!e.target.checked&&level===-1)level=1;
+ renderLevelButtons();afterChange(e.target.checked?'Basement added below Level 1; the 3D ground is now translucent so you can see it.':'Basement removed from the level list (its contents are kept if you turn it back on).');});
 $('#showOtherLevel').onchange=draw;$('#snap').onchange=draw;$('#showRoof').onchange=draw;
 $('#footprintPlanesBtn').onclick=()=>{
   if(project.roofPlanes.length&&!confirm('Replace the current roof planes with plane(s) matching the building footprint?'))return;
@@ -489,6 +521,10 @@ function syncSettingsUI(){
  $('#wallHeight').value=project.settings.wallHeight;$('#roofType').value=project.settings.roofType;
  $('#roofHeight').value=project.settings.roofHeight;$('#wallColor').value=project.settings.wallColor;
  $('#roofColor').value=project.settings.roofColor;
+ $('#numLevels').value=project.settings.numLevels;$('#hasBasement').checked=project.settings.hasBasement;
+ if(typeof level==='number'&&level>project.settings.numLevels)level=project.settings.numLevels;
+ if(level===-1&&!project.settings.hasBasement)level=1;
+ renderLevelButtons();
 }
 for(const [id,key,num] of [['#wallHeight','wallHeight',1],['#roofHeight','roofHeight',1],['#roofType','roofType',0],['#wallColor','wallColor',0],['#roofColor','roofColor',0]])
  $(id).addEventListener('change',e=>{pushUndo();project.settings[key]=num?parseFloat(e.target.value):e.target.value;afterChange('Building settings updated.');});
@@ -582,26 +618,40 @@ function rebuild3D(){
  scene.remove(houseGroup);
  houseGroup.traverse(o=>{if(o.geometry)o.geometry.dispose();});
  houseGroup=new THREE.Group();houseGroup.name=project.name;scene.add(houseGroup);
- const H=project.settings.wallHeight, levels=[...new Set([...project.walls,...project.rooms].map(i=>i.level))].sort();
- const maxLevel=Math.max(1,...levels);
+ const H=project.settings.wallHeight;
+ const maxLevel=project.settings.numLevels;
+ ground.material.transparent=project.settings.hasBasement;
+ ground.material.opacity=project.settings.hasBasement?.45:1;
+ ground.material.depthWrite=!project.settings.hasBasement;ground.material.needsUpdate=true;
  // floor slabs + room floors
  for(const rm of project.rooms){
-   const y=(rm.level-1)*H;
+   const y=levelBaseY(rm.level,H);
    box(houseGroup,rm.w,.25,rm.h,rm.x+rm.w/2,y+.12,rm.y+rm.h/2,rm.color);
  }
  if(!project.rooms.length){const b=bounds();
    box(houseGroup,b.maxX-b.minX,.25,b.maxY-b.minY,(b.minX+b.maxX)/2,.12,(b.minY+b.maxY)/2,'#d8cfc0');}
+ // foundation / basement slab matching the footprint
+ for(const loop of footprintOutline()){
+   const shape=new THREE.Shape(loop.map(pt=>new THREE.Vector2(pt[0],pt[1])));
+   const slab=new THREE.Mesh(new THREE.ShapeGeometry(shape),
+     new THREE.MeshStandardMaterial({color:0xb9b4aa,roughness:1,side:THREE.DoubleSide}));
+   slab.rotation.x=Math.PI/2;
+   slab.position.y=(project.settings.hasBasement?levelBaseY(-1,H):0)+.03;
+   slab.receiveShadow=true;houseGroup.add(slab);}
  // walls with real openings cut as segments + lintels/sills
  for(const w of project.walls){
    const L=wallLen(w);if(L<.1)continue;
-   const ang=Math.atan2(w.y2-w.y1,w.x2-w.x1), y0=(w.level-1)*H;
+   const ang=Math.atan2(w.y2-w.y1,w.x2-w.x1), y0=levelBaseY(w.level,H);
    const ops=project.openings.filter(o=>o.wallId===w.id)
      .map(o=>({...o,a:clamp(o.t*L-o.width/2,0,L),b:clamp(o.t*L+o.width/2,0,L)}))
      .sort((a,b)=>a.a-b.a);
    const seg=(a,b,yBot,yTop)=>{
      if(b-a<.03||yTop-yBot<.03)return;
      const mid=(a+b)/2,cx=w.x1+Math.cos(ang)*mid,cz=w.y1+Math.sin(ang)*mid;
-     box(houseGroup,b-a,yTop-yBot,w.thickness,cx,y0+(yBot+yTop)/2,cz,w.color||project.settings.wallColor,-ang);
+     const m=box(houseGroup,b-a,yTop-yBot,w.thickness,cx,y0+(yBot+yTop)/2,cz,w.color||project.settings.wallColor,-ang);
+     const edges=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),
+       new THREE.LineBasicMaterial({color:0x8a7a63,transparent:true,opacity:.5}));
+     m.add(edges);
    };
    let cursor=0;
    for(const o of ops){
@@ -633,7 +683,7 @@ function rebuild3D(){
  buildRoof(H,maxLevel);
 }
 function buildObject(o,H){
- const g=new THREE.Group(),y0=(o.level-1)*H;
+ const g=new THREE.Group(),y0=levelBaseY(o.level,H);
  g.position.set(o.x,y0+.25,o.y);g.rotation.y=-o.rot*Math.PI/180;houseGroup.add(g);
  const c=o.color,[w,d]=[o.w,o.d];
  switch(o.type){
@@ -671,7 +721,7 @@ function distToSegment(px,py,x1,y1,x2,y2){
  return dist(px,py,x1+dx*t,y1+dy*t);}
 function buildRoof(H,maxLevel){
  const type=project.settings.roofType;if(type==='none')return;
- const yTop=maxLevel*H,rh=project.settings.roofHeight,color=project.settings.roofColor;
+ const yTop=levelBaseY(maxLevel,H)+H,rh=project.settings.roofHeight,color=project.settings.roofColor;
  if(type==='custom'){for(const rp of project.roofPlanes)buildRoofPlane(rp,color);return;}
  /* Auto roof clipped exactly to the building footprint (no overhang) */
  const rects=footprintRects(),loops=footprintOutline();
@@ -711,10 +761,15 @@ function buildRoof(H,maxLevel){
  // close gable ends / flat-roof edge down to the wall top along the footprint
  const skirt=[];
  for(const loop of loops)for(let i=0;i<loop.length;i++){
-   const a=loop[i],b=loop[(i+1)%loop.length],ha=heightAt(a[0],a[1]),hb=heightAt(b[0],b[1]);
-   if(ha<=yTop+.01&&hb<=yTop+.01)continue;
-   skirt.push(a[0],yTop,a[1], b[0],yTop,b[1], b[0],hb,b[1],
-              a[0],yTop,a[1], b[0],hb,b[1], a[0],ha,a[1]);}
+   const A=loop[i],B=loop[(i+1)%loop.length];
+   const steps=Math.max(1,Math.ceil(dist(A[0],A[1],B[0],B[1])));
+   for(let k=0;k<steps;k++){
+     const a=[A[0]+(B[0]-A[0])*k/steps,A[1]+(B[1]-A[1])*k/steps];
+     const b=[A[0]+(B[0]-A[0])*(k+1)/steps,A[1]+(B[1]-A[1])*(k+1)/steps];
+     const ha=heightAt(a[0],a[1]),hb=heightAt(b[0],b[1]);
+     if(ha<=yTop+.01&&hb<=yTop+.01)continue;
+     skirt.push(a[0],yTop,a[1], b[0],yTop,b[1], b[0],hb,b[1],
+                a[0],yTop,a[1], b[0],hb,b[1], a[0],ha,a[1]);}}
  if(skirt.length){
    const sg=new THREE.BufferGeometry();
    sg.setAttribute('position',new THREE.Float32BufferAttribute(skirt,3));
@@ -763,6 +818,256 @@ $('#enterVrBtn').onclick=async()=>{
      houseGroup.scale.setScalar(1);ground.scale.setScalar(1);
      rig.position.set(0,0,0);camera.position.set(48,42,58);controls.enabled=true;});
  }catch(e){setStatus('Could not start VR: '+e.message);}
+};
+
+
+/* ---------- AI plan generation ---------- */
+const NUM_WORDS={one:1,two:2,three:3,four:4,five:5,six:6};
+function parseDescription(desc){
+ const d=desc.toLowerCase();
+ const num=(re,def)=>{const m=d.match(re);if(!m)return def;
+   return NUM_WORDS[m[1]]??parseFloat(m[1].replace(/,/g,''));};
+ const beds=num(/(\d+|one|two|three|four|five|six)[\s-]*(bed|bedroom)/,3);
+ const baths=num(/(\d+(?:\.\d+)?|one|two|three|four)[\s-]*(bath|bathroom)/,2);
+ const sqft=num(/([\d,]{3,6})\s*(sq|square)/,1800);
+ let levels=num(/(\d+|one|two|three)[\s-]*(story|stories|level|floor)/,0);
+ if(!levels)levels=/ranch|single[\s-]?story|one[\s-]?story/.test(d)?1:(sqft>2300?2:1);
+ const garageCars=/garage/.test(d)?num(/(\d+|one|two|three)[\s-]*car/,2):0;
+ return {beds:clamp(Math.round(beds),1,6),baths:clamp(Math.round(baths),1,5),
+  sqft:clamp(sqft,500,8000),levels:clamp(Math.round(levels),1,3),
+  basement:/basement|cellar/.test(d),garageCars,
+  office:/office|study|den/.test(d),open:/open[\s-]?(concept|plan|kitchen|living)/.test(d),
+  style:/modern|contemporary/.test(d)?'modern':/craftsman/.test(d)?'craftsman':
+        /farmhouse/.test(d)?'farmhouse':'ranch'};
+}
+function wallsFromRooms(rooms){
+ const byLevel={};rooms.forEach(r=>{(byLevel[r.level]=byLevel[r.level]||[]).push(r);});
+ const walls=[];
+ for(const [lvl,rs] of Object.entries(byLevel)){
+  const xs=[...new Set(rs.flatMap(r=>[r.x,r.x+r.w]))].sort((a,b)=>a-b);
+  const ys=[...new Set(rs.flatMap(r=>[r.y,r.y+r.h]))].sort((a,b)=>a-b);
+  const hSegs=new Map(),vSegs=new Map(); // y -> [[x0,x1]], x -> [[y0,y1]]
+  const addH=(y,x0,x1)=>{if(!hSegs.has(y))hSegs.set(y,new Map());
+    for(let i=0;i<xs.length-1;i++)if(xs[i]>=x0-1e-6&&xs[i+1]<=x1+1e-6)
+      hSegs.get(y).set(xs[i]+','+xs[i+1],[xs[i],xs[i+1]]);};
+  const addV=(x,y0,y1)=>{if(!vSegs.has(x))vSegs.set(x,new Map());
+    for(let j=0;j<ys.length-1;j++)if(ys[j]>=y0-1e-6&&ys[j+1]<=y1+1e-6)
+      vSegs.get(x).set(ys[j]+','+ys[j+1],[ys[j],ys[j+1]]);};
+  for(const r of rs){addH(r.y,r.x,r.x+r.w);addH(r.y+r.h,r.x,r.x+r.w);
+    addV(r.x,r.y,r.y+r.h);addV(r.x+r.w,r.y,r.y+r.h);}
+  const merge=intervals=>{const sorted=[...intervals].sort((a,b)=>a[0]-b[0]),out=[];
+    for(const iv of sorted){const last=out[out.length-1];
+      if(last&&Math.abs(last[1]-iv[0])<1e-6)last[1]=iv[1];else out.push([...iv]);}return out;};
+  for(const [y,m] of hSegs)for(const [x0,x1] of merge(m.values()))
+    walls.push({id:uid(),kind:'wall',x1:x0,y1:y,x2:x1,y2:y,level:+lvl,thickness:.5,color:null});
+  for(const [x,m] of vSegs)for(const [y0,y1] of merge(m.values()))
+    walls.push({id:uid(),kind:'wall',x1:x,y1:y0,x2:x,y2:y1,level:+lvl,thickness:.5,color:null});
+ }
+ return walls;
+}
+function generateBuiltinPlan(desc){
+ const spec=parseDescription(desc),p=blankProject();
+ p.name='AI Plan — '+desc.slice(0,42).trim();
+ p.settings.numLevels=spec.levels;p.settings.hasBasement=spec.basement;
+ if(spec.style==='modern'){p.settings.roofType='flat';p.settings.wallColor='#e3e6e8';p.settings.roofColor='#3c4249';}
+ if(spec.style==='craftsman'){p.settings.roofHeight=8;p.settings.wallColor='#cbb59a';p.settings.roofColor='#4a3a30';}
+ if(spec.style==='farmhouse'){p.settings.roofHeight=7;p.settings.wallColor='#f2efe9';p.settings.roofColor='#2e2e33';}
+ if(spec.style==='ranch'){p.settings.roofHeight=5;}
+ const areaPerLevel=spec.sqft/spec.levels;
+ const W=clamp(Math.round(Math.sqrt(areaPerLevel*1.45)/2)*2,28,64);
+ const D=clamp(Math.round(areaPerLevel/W),24,48);
+ const x0=-W/2,y0=-D/2,rooms=[],objects=[];
+ const R=(name,x,y,w,h,lvl=1)=>{const r={id:uid(),kind:'room',name,x,y,w,h,level:lvl,
+   color:ROOM_COLORS[name]||'#eee6d6'};rooms.push(r);return r;};
+ const Ob=(type,x,y,lvl=1,rot=0)=>{const [w,d]=OBJ[type];
+   objects.push({id:uid(),kind:'object',type,x,y,w,d,rot,level:lvl,color:OBJ[type][3]});};
+ // Level 1: bedrooms/bath at the back (north), living spaces at the front (south)
+ const backD=Math.round(D*.52),frontD=D-backD;
+ const primW=Math.round(W*.38),midW=Math.round(W*.22),bedW=W-primW-midW;
+ R('Primary Bedroom',x0,y0,primW,backD);
+ R('Bathroom',x0+primW,y0,midW,Math.round(backD*.55));
+ R('Hallway',x0+primW,y0+Math.round(backD*.55),midW,backD-Math.round(backD*.55));
+ R(spec.office?'Office':'Bedroom',x0+primW+midW,y0,bedW,backD);
+ const livW=Math.round(W*.45),kitW=Math.round(W*.30);
+ if(spec.open){R('Living Room',x0,y0+backD,W,frontD);}
+ else{R('Living Room',x0,y0+backD,livW,frontD);
+      R('Kitchen',x0+livW,y0+backD,kitW,frontD);
+      R('Dining Room',x0+livW+kitW,y0+backD,W-livW-kitW,frontD);}
+ let garage=null;
+ if(spec.garageCars){const gw=spec.garageCars>=3?32:spec.garageCars===2?22:13;
+   const gd=Math.min(D,24);garage=R('Garage',x0+W,y0+D-gd,gw,gd);}
+ for(let lvl=2;lvl<=spec.levels;lvl++){
+   const n=Math.max(2,spec.beds-1),bw=W/n;
+   for(let i=0;i<n;i++)R('Bedroom',x0+i*bw,y0,bw,backD,lvl);
+   R('Bathroom',x0,y0+backD,Math.round(W*.3),frontD,lvl);
+   R('Hallway',x0+Math.round(W*.3),y0+backD,Math.round(W*.25),frontD,lvl);
+   R(spec.office?'Office':'Living Room',x0+Math.round(W*.55),y0+backD,W-Math.round(W*.55),frontD,lvl);
+ }
+ if(spec.basement){
+   R('Living Room',x0,y0,Math.round(W*.5),D,-1);
+   R('Bedroom',x0+Math.round(W*.5),y0,W-Math.round(W*.5),Math.round(D*.55),-1);
+   R('Bathroom',x0+Math.round(W*.5),y0+Math.round(D*.55),Math.round(W*.25),D-Math.round(D*.55),-1);
+   R('Laundry',x0+Math.round(W*.75),y0+Math.round(D*.55),W-Math.round(W*.75),D-Math.round(D*.55),-1);
+ }
+ const walls=wallsFromRooms(rooms),openings=[];
+ const addOpening=(type,w,at,width)=>{
+   const L=dist(w.x1,w.y1,w.x2,w.y2);if(L<width+1)return;
+   const t=clamp(at/L,.08,.92);
+   if(openings.some(o=>o.wallId===w.id&&Math.abs(o.t-t)<.12))return;
+   openings.push({id:uid(),kind:'opening',type,wallId:w.id,t,width,
+     height:type==='door'?6.8:4,sill:type==='door'?0:3,level:w.level});};
+ const hWall=(y,lvl,xa,xb)=>walls.find(w=>w.level===lvl&&Math.abs(w.y1-y)<.01&&Math.abs(w.y2-y)<.01&&
+   Math.min(w.x1,w.x2)<=xa&&Math.max(w.x1,w.x2)>=xb);
+ const vWall=(x,lvl,ya,yb)=>walls.find(w=>w.level===lvl&&Math.abs(w.x1-x)<.01&&Math.abs(w.x2-x)<.01&&
+   Math.min(w.y1,w.y2)<=ya&&Math.max(w.y1,w.y2)>=yb);
+ // front door + windows on exterior walls, doors into bedrooms/baths
+ const front=hWall(y0+D,1,x0,x0+livW);
+ if(front)addOpening('door',front,(x0+livW/2)-Math.min(front.x1,front.x2),3.2);
+ for(const r of rooms){if(r.level<1)continue;const cx=r.x+r.w/2,cy=r.y+r.h/2;
+   if(Math.abs(r.y-y0)<.01){const w=hWall(y0,r.level,r.x,r.x+r.w);
+     if(w)addOpening('window',w,cx-Math.min(w.x1,w.x2),Math.min(5,r.w*.45));}
+   if(Math.abs(r.y+r.h-(y0+D))<.01&&r.name!=='Garage'){const w=hWall(y0+D,r.level,r.x,r.x+r.w);
+     if(w)addOpening('window',w,cx-Math.min(w.x1,w.x2),Math.min(5,r.w*.45));}
+   if(Math.abs(r.x-x0)<.01){const w=vWall(x0,r.level,r.y,r.y+r.h);
+     if(w)addOpening('window',w,cy-Math.min(w.y1,w.y2),Math.min(5,r.h*.45));}
+   if(/Bedroom|Bathroom|Office/.test(r.name)){
+     const w=hWall(r.y+r.h,r.level,r.x,r.x+r.w)||hWall(r.y,r.level,r.x,r.x+r.w);
+     if(w&&Math.abs(w.y1-y0)>.01&&Math.abs(w.y1-(y0+D))>.01)
+       addOpening('door',w,cx-Math.min(w.x1,w.x2),3);}}
+ if(garage){const w=hWall(garage.y+garage.h,1,garage.x,garage.x+garage.w);
+   if(w)addOpening('door',w,garage.w/2,Math.min(16,garage.w-4));}
+ // furniture
+ for(const r of rooms){const cx=r.x+r.w/2,cy=r.y+r.h/2;
+   if(r.name==='Living Room'){Ob('sofa',cx,cy+2,r.level);
+     if(spec.open&&r.level===1){Ob('counter',r.x+r.w-6,r.y+1.4,r.level);Ob('island',r.x+r.w-6,cy,r.level);}}
+   if(r.name==='Kitchen'){Ob('counter',cx,r.y+1.4,r.level);Ob('island',cx,cy+1,r.level);Ob('fridge',r.x+r.w-2,r.y+1.6,r.level);}
+   if(r.name==='Dining Room')Ob('table',cx,cy,r.level);
+   if(/Bedroom/.test(r.name))Ob('bed',cx,cy,r.level);
+   if(r.name==='Bathroom'){Ob('tub',cx,r.y+1.6,r.level);Ob('toilet',r.x+1.4,r.y+r.h-1.6,r.level);}
+   if(r.name==='Office')Ob('desk',cx,cy,r.level);
+   if(r.name==='Garage')Ob('car',cx,cy,r.level);
+   if(r.name==='Hallway'&&(spec.levels>1||spec.basement))Ob('stairs',cx,cy,r.level,90);}
+ Ob('tree',x0-7,y0+D+5,1);Ob('tree',x0+W+(garage?garage.w+6:7),y0-5,1);
+ p.rooms=rooms;p.walls=walls;p.openings=openings;p.objects=objects;p.roofPlanes=[];
+ return p;
+}
+function sanitizeAIProject(data,desc){
+ if(!data||typeof data!=='object')throw new Error('AI did not return a plan object.');
+ const p=blankProject();p.name=String(data.name||'AI Plan').slice(0,60);
+ const st=data.settings||{};
+ p.settings.numLevels=clamp(Math.round(st.numLevels)||1,1,5);
+ p.settings.hasBasement=!!st.hasBasement;
+ if(['gable','hip','flat','custom','none'].includes(st.roofType))p.settings.roofType=st.roofType;
+ for(const k of['wallHeight','roofHeight'])if(isFinite(st[k]))p.settings[k]=clamp(+st[k],3,20);
+ for(const k of['wallColor','roofColor'])if(/^#[0-9a-f]{6}$/i.test(st[k]||''))p.settings[k]=st[k];
+ const n=(v,def=0)=>isFinite(+v)?clamp(+v,-200,200):def;
+ const lvl=v=>clamp(Math.round(+v)||1,-1,5);
+ p.rooms=(Array.isArray(data.rooms)?data.rooms:[]).slice(0,80).map(r=>({
+   id:uid(),kind:'room',name:String(r.name||'Room').slice(0,40),
+   x:n(r.x),y:n(r.y),w:clamp(Math.abs(n(r.w,10)),2,120),h:clamp(Math.abs(n(r.h,10)),2,120),
+   level:lvl(r.level),color:/^#[0-9a-f]{6}$/i.test(r.color||'')?r.color:(ROOM_COLORS[r.name]||'#eee6d6')}));
+ p.walls=(Array.isArray(data.walls)?data.walls:[]).slice(0,300).map(w=>({
+   id:uid(),kind:'wall',x1:n(w.x1),y1:n(w.y1),x2:n(w.x2),y2:n(w.y2),
+   level:lvl(w.level),thickness:clamp(Math.abs(n(w.thickness,.5)),.2,2),color:null}))
+   .filter(w=>dist(w.x1,w.y1,w.x2,w.y2)>=1);
+ if(!p.walls.length&&p.rooms.length)p.walls=wallsFromRooms(p.rooms);
+ if(!p.rooms.length&&!p.walls.length)throw new Error('AI plan had no rooms or walls.');
+ p.openings=(Array.isArray(data.openings)?data.openings:[]).slice(0,200).map(o=>{
+   const w=p.walls[o.wallIndex]||p.walls.find(v=>v.id===o.wallId);if(!w)return null;
+   const type=o.type==='window'?'window':'door';
+   return {id:uid(),kind:'opening',type,wallId:w.id,t:clamp(n(o.t,.5),.03,.97),
+     width:clamp(Math.abs(n(o.width,3)),1,18),height:clamp(Math.abs(n(o.height,type==='door'?6.8:4)),1,12),
+     sill:clamp(Math.abs(n(o.sill,type==='door'?0:3)),0,10),level:w.level};}).filter(Boolean);
+ p.objects=(Array.isArray(data.objects)?data.objects:[]).slice(0,200).map(o=>{
+   const type=OBJ[o.type]?o.type:'sofa';const [dw,dd]=OBJ[type];
+   return {id:uid(),kind:'object',type,x:n(o.x),y:n(o.y),
+     w:clamp(Math.abs(n(o.w,dw)),.5,30),d:clamp(Math.abs(n(o.d,dd)),.5,30),
+     rot:n(o.rot),level:lvl(o.level),color:OBJ[type][3]};});
+ p.roofPlanes=(Array.isArray(data.roofPlanes)?data.roofPlanes:[]).slice(0,40)
+   .filter(r=>Array.isArray(r.points)&&r.points.length>=3).map(r=>({
+     id:uid(),kind:'roof',points:r.points.slice(0,24).map(pt=>[n(pt[0]),n(pt[1])]),
+     pitch:clamp(Math.abs(n(r.pitch,6)),0,24),eaveElev:clamp(n(r.eaveElev,9),0,60),
+     dirDeg:n(r.dirDeg,90)}));
+ if(p.roofPlanes.length)p.settings.roofType='custom';
+ return normalizeProject(p);
+}
+const AI_SCHEMA_PROMPT=`You design concept house floor plans. Reply with ONLY a JSON object, no markdown, matching:
+{"name":"...","settings":{"numLevels":1,"hasBasement":false,"wallHeight":9,"roofType":"gable|hip|flat|custom","roofHeight":6,"wallColor":"#e8ddcb","roofColor":"#5b4a42"},
+"rooms":[{"name":"Living Room","x":-20,"y":-14,"w":18,"h":16,"level":1}],
+"walls":[{"x1":-20,"y1":-14,"x2":20,"y2":-14,"level":1,"thickness":0.5}],
+"openings":[{"type":"door|window","wallIndex":0,"t":0.5,"width":3,"height":6.8,"sill":0}],
+"objects":[{"type":"sofa|bed|table|desk|counter|island|fridge|stove|toilet|tub|shower|stairs|car|tree","x":0,"y":0,"w":7,"d":3,"rot":0,"level":1}],
+"roofPlanes":[{"points":[[-20,-14],[20,-14],[20,14],[-20,14]],"pitch":6,"eaveElev":9,"dirDeg":90}]}
+Coordinates are feet in plan view: x east, y south (north is negative y), house centered near origin. Rooms tile the footprint without overlapping. Walls run along room edges (exterior + interior partitions). Levels: basement=-1, ground=1, upper=2+. Openings reference walls by wallIndex, t is position along the wall 0..1. Roof planes: pitch is rise per 12, eaveElev is low-edge height in feet, dirDeg is downslope direction (0=east,90=south,180=west,-90=north); split the roof into planes at ridges/valleys. Include furniture. Make it a sensible, livable layout.`;
+async function callAIProvider(provider,model,key,desc){
+ const messages=[{role:'system',content:AI_SCHEMA_PROMPT},
+   {role:'user',content:'Design this house: '+desc}];
+ let res,data;
+ if(provider==='anthropic'){
+   res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',
+     headers:{'content-type':'application/json','x-api-key':key,
+       'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+     body:JSON.stringify({model:model||'claude-sonnet-4-20250514',max_tokens:8000,
+       system:AI_SCHEMA_PROMPT,messages:[messages[1]]})});
+   data=await res.json();
+   if(!res.ok)throw new Error(data.error?.message||('Anthropic error '+res.status));
+   return data.content.map(c=>c.text||'').join('');
+ }
+ if(provider==='ollama'){
+   res=await fetch('http://localhost:11434/api/chat',{method:'POST',
+     headers:{'content-type':'application/json'},
+     body:JSON.stringify({model:model||'llama3.1',stream:false,format:'json',messages})});
+   data=await res.json();
+   if(!res.ok)throw new Error(data.error||('Ollama error '+res.status));
+   return data.message.content;
+ }
+ const url=provider==='openrouter'?'https://openrouter.ai/api/v1/chat/completions'
+   :'https://api.openai.com/v1/chat/completions';
+ const defaultModel=provider==='openrouter'?'openai/gpt-4o-mini':'gpt-4o-mini';
+ res=await fetch(url,{method:'POST',
+   headers:{'content-type':'application/json','Authorization':'Bearer '+key},
+   body:JSON.stringify({model:model||defaultModel,messages,
+     response_format:{type:'json_object'}})});
+ data=await res.json();
+ if(!res.ok)throw new Error(data.error?.message||('API error '+res.status));
+ return data.choices[0].message.content;
+}
+function extractJSON(text){
+ const start=text.indexOf('{'),end=text.lastIndexOf('}');
+ if(start<0||end<=start)throw new Error('AI reply contained no JSON plan.');
+ return JSON.parse(text.slice(start,end+1));
+}
+/* AI modal wiring */
+$('#aiBtn').onclick=()=>{$('#aiModal').hidden=false;$('#aiPrompt').focus();};
+$('#aiClose').onclick=()=>{$('#aiModal').hidden=true;};
+$('#aiModal').addEventListener('click',e=>{if(e.target.id==='aiModal')$('#aiModal').hidden=true;});
+$('#aiProvider').onchange=e=>{
+ const p=e.target.value;
+ $('#aiKeyWrap').hidden=(p==='builtin'||p==='ollama');
+ $('#aiKey').value=localStorage.getItem('houseplan-ai-key-'+p)||'';
+ $('#aiModel').value=localStorage.getItem('houseplan-ai-model-'+p)||'';};
+$('#aiGenerate').onclick=async()=>{
+ const desc=$('#aiPrompt').value.trim(),provider=$('#aiProvider').value;
+ const status=$('#aiStatus'),btn=$('#aiGenerate');
+ if(!desc){status.textContent='Describe the house first — bedrooms, baths, size, style…';return;}
+ btn.disabled=true;status.textContent='Generating…';
+ try{
+   let generated;
+   if(provider==='builtin'){generated=generateBuiltinPlan(desc);}
+   else{
+     const key=$('#aiKey').value.trim(),model=$('#aiModel').value.trim();
+     if(provider!=='ollama'&&!key)throw new Error('Enter your API key, or use the built-in generator.');
+     localStorage.setItem('houseplan-ai-key-'+provider,key);
+     localStorage.setItem('houseplan-ai-model-'+provider,model);
+     status.textContent='Asking the AI to design your plan…';
+     generated=sanitizeAIProject(extractJSON(await callAIProvider(provider,model,key,desc)),desc);
+   }
+   pushUndo();project=normalizeProject(generated);selected=null;level=1;
+   syncSettingsUI();fitPlan();afterChange('AI plan generated: '+project.rooms.length+' rooms, '+
+     project.settings.numLevels+' level(s)'+(project.settings.hasBasement?' + basement':'')+'. Undo restores your previous plan.');
+   $('#aiModal').hidden=true;status.textContent='';
+ }catch(e){status.textContent='Could not generate: '+e.message;}
+ btn.disabled=false;
 };
 
 /* ---------- Init ---------- */

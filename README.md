@@ -26,7 +26,11 @@ static website — perfect for GitHub Pages. No build step, no server.
   **room** (drag a rectangle; shows dimensions and sq ft), **door** and
   **window** (click a wall), **furniture/fixtures** (sofa, beds, kitchen,
   bathroom, stairs, car, trees…), pan, erase.
-- Two levels (Level 1 / Level 2) with the other level ghosted.
+- **Levels**: set the number of levels above ground (1–5), toggle an optional
+  **basement**, and pick what you're editing from the level list — Basement,
+  Level 1…N, and **Roof** (roof planes are edited on the Roof level, over a
+  ghost of the top floor). Each level shows its floor elevation. With a
+  basement, the 3D ground turns translucent so the below-grade level is visible.
 - Properties panel edits size, position, rotation, and color of anything selected.
 - Building settings: wall height, roof style, roof height, wall and roof colors.
 - **Roof**: auto gable/hip/flat roofs are clipped exactly to the building
@@ -41,6 +45,23 @@ static website — perfect for GitHub Pages. No build step, no server.
   and pitch/eave label, and are saved in the project file and the .glb export.
 - Undo/redo, duplicate, delete, fit-to-screen, live sq-ft stats.
 - Work auto-saves in the browser (localStorage).
+
+## AI generate
+
+**✨ AI generate** (top bar) builds a plan from a description like
+*"3-bedroom, 2-bath ranch, about 1800 sq ft, open kitchen, 2-car garage,
+basement, craftsman style."*
+
+- **Built-in generator** — no key or account needed; reads bedrooms, bathrooms,
+  square footage, stories, garage, basement, office, open concept, and style
+  words (ranch / craftsman / farmhouse / modern), then lays out rooms, walls,
+  doors, windows, and furniture.
+- **Your own AI** — optionally use OpenAI, Anthropic Claude, or OpenRouter with
+  your API key (sent only to that provider, stored only in your browser), or a
+  local Ollama model. The AI returns the same plan format, which is validated
+  before loading.
+
+Either way the result is a normal editable plan; undo restores the previous one.
 
 ## 3D
 

@@ -24,6 +24,7 @@
     <button id="saveProject" class="primary">⬇ Project file</button>
     <button id="exportGlb" class="primary">⬇ 3D model (.glb)</button>
     <button id="exportPng">⬇ 3D image</button>
+    <button id="aiBtn" class="primary">✨ AI generate</button>
     <a class="fileBtn accent" href="vr.html">🥽 VR viewer</a>
   </nav>
 </header>
@@ -64,9 +65,11 @@
       </select>
     </label>
 
-    <h2>Level</h2>
-    <div class="row"><button id="level1" class="active">Level 1</button><button id="level2">Level 2</button></div>
-    <label class="check"><input type="checkbox" id="showOtherLevel" checked> Ghost other level</label>
+    <h2>Levels</h2>
+    <label>Number of levels (above ground)<input id="numLevels" type="number" min="1" max="5" step="1" value="2"></label>
+    <label class="check"><input type="checkbox" id="hasBasement"> Basement</label>
+    <div id="levelList"></div>
+    <label class="check"><input type="checkbox" id="showOtherLevel" checked> Ghost other levels</label>
 
     <h2>Building</h2>
     <label>Wall height (ft)<input id="wallHeight" type="number" min="7" max="20" step="0.5" value="9"></label>
@@ -120,6 +123,32 @@
     <p class="hint">Concept tool only — not for construction or engineering.</p>
   </aside>
 </main>
+<div id="aiModal" hidden>
+  <div class="aiCard">
+    <div class="aiHead"><h2>✨ Generate a plan from a description</h2><button id="aiClose">✕</button></div>
+    <label>Describe the house
+      <textarea id="aiPrompt" rows="4" placeholder="e.g. 3-bedroom, 2-bath ranch, about 1800 sq ft, open kitchen and living room, primary suite, 2-car garage, basement, craftsman style with a steep roof"></textarea>
+    </label>
+    <div class="row">
+      <label style="flex:1">Generator
+        <select id="aiProvider">
+          <option value="builtin">Built-in generator (no key needed)</option>
+          <option value="openai">OpenAI (your API key)</option>
+          <option value="anthropic">Anthropic Claude (your API key)</option>
+          <option value="openrouter">OpenRouter (your API key)</option>
+          <option value="ollama">Ollama on this computer</option>
+        </select>
+      </label>
+      <label style="flex:1">Model<input id="aiModel" type="text" placeholder="default"></label>
+    </div>
+    <label id="aiKeyWrap" hidden>API key (sent only to the provider you chose; stored only in this browser)
+      <input id="aiKey" type="password" autocomplete="off" placeholder="sk-…">
+    </label>
+    <p class="hint">The generated plan replaces the current one (undo brings it back). Rooms, walls, doors, windows, furniture, levels, basement, and roof planes are all editable afterward. The built-in generator reads bedrooms, bathrooms, square footage, stories, garage, basement, office, and style words like ranch / craftsman / modern.</p>
+    <p id="aiStatus" class="hint"></p>
+    <div class="row"><button id="aiGenerate" class="primary" style="flex:1">Generate plan</button></div>
+  </div>
+</div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
